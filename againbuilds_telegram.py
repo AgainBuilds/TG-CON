@@ -56,20 +56,22 @@ class TelegramAuth:
             self.code = data["code"]
             self.app_secret = data["app_secret"]
 
-            # Display the code in the developer's deployment logs.
+            # Display the pairing code in developer logs.
             print("\n========== TG CON ==========")
             print(f"Pairing code: {self.code}")
-            print(f"Open: {data.get('auth_url') or self.auth_url}")
+            print(
+                f"Open: {data.get('auth_url') or self.auth_url}"
+            )
             print("Enter the code on the TG CON website.")
             print("============================\n", flush=True)
 
             started = asyncio.get_running_loop().time()
 
-            # Wait for the user to complete Telegram authentication.
+            # Wait for Telegram authentication.
             while True:
 
                 if (
-                    self.timeout
+                    self.timeout is not None
                     and asyncio.get_running_loop().time() - started
                     > self.timeout
                 ):
@@ -85,10 +87,27 @@ class TelegramAuth:
                             "app_secret": self.app_secret,
                         },
                     )
+
                     poll.raise_for_status()
                     result = poll.json()
 
-                except httpx.HTTPError:
+                except httpx.HTTPStatusError as exc:
+
+                    status = exc.response.status_code
+
+                    if status in (400, 401, 404, 409):
+                        raise RuntimeError(
+                            "TG CON rejected or expired this pairing. "
+                            "Request a new code."
+                        ) from exc
+
+                    if status < 500:
+                        raise
+
+                    await asyncio.sleep(self.poll_interval)
+                    continue
+
+                except httpx.RequestError:
                     await asyncio.sleep(self.poll_interval)
                     continue
 
@@ -103,11 +122,12 @@ class TelegramAuth:
                     await self.client.connect()
 
                     if not await self.client.is_user_authorized():
+                        await self.client.disconnect()
                         raise RuntimeError(
                             "TG CON returned an unauthorized session."
                         )
 
-                    # Tell TG CON that the session has been received.
+                    # Confirm that the session was received.
                     consumed = await http.post(
                         f"{self.auth_url}/v1/consume",
                         json={
@@ -115,6 +135,7 @@ class TelegramAuth:
                             "app_secret": self.app_secret,
                         },
                     )
+
                     consumed.raise_for_status()
 
                     print(
@@ -136,5 +157,7 @@ class TelegramAuth:
                 await asyncio.sleep(self.poll_interval)
 
     async def disconnect(self):
+        """Disconnect the authenticated Telegram client."""
+
         if self.client and self.client.is_connected():
             await self.client.disconnect()
