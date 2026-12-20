@@ -1,72 +1,169 @@
-# TG CON — Telegram authentication bridge
+TG CON
 
-A central pairing website and asynchronous Python SDK. Developers run their own program on Railway/Render, copy a short-lived code from deployment logs, authenticate on the TG CON website, and receive a Telethon client.
+Telegram Authentication Bridge for Developers
 
-## Important architecture notes
+TG CON makes it easier to integrate Telegram authentication into your Python applications.
 
-- Each developer supplies their own Telegram `API_ID` and `API_HASH` as environment variables to their own app. They are sent over HTTPS to TG CON for the login operation and held encrypted in the database while pairing is pending.
-- Telegram session strings are encrypted at rest and delivered only to the matching app using its random per-pairing secret.
-- The SDK uses the developer's existing asyncio event loop. `await TelegramAuth().connect()` waits asynchronously; it does not call `asyncio.run()` or block the event loop.
-- This starter currently uses in-memory Telethon login clients and SQLite. Run one server process/replica with persistent storage. It is a functional prototype, not a hardened multi-replica production service. For public multi-user deployment, replace SQLite with PostgreSQL, move login state to a shared session service, add rate limiting, abuse controls, audit logging, deletion/revocation, and stronger operational monitoring.
+Instead of building your own Telegram authentication and session-transfer infrastructure, you can use the TG CON SDK to connect a Telegram account to your application.
 
-## Deploy the central server
+1. Requirements
 
-1. Push this repository to the TG CON GitHub repository.
-2. Create a Railway service from the repository.
-3. Set `PUBLIC_BASE_URL` to the public HTTPS URL of the service.
-4. Generate a Fernet key and set `MASTER_ENCRYPTION_KEY`.
-5. Attach a persistent volume and set `DATABASE_PATH=/data/tgcon.sqlite3`.
-6. Use one replica for this prototype.
+Before getting started, you need:
 
-Generate a Fernet key locally:
+- Python 3.10 or later.
+- A Telegram API ID.
+- A Telegram API Hash.
+- An internet connection.
+- A TG CON account authentication flow.
 
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
+2. Get Your Telegram API Credentials
 
-## Developer app setup
+TG CON requires your own Telegram API credentials.
 
-Install the SDK from the TG CON repository (or copy the ``againbuilds_telegram.py` package into the developer's project), and set:
+Follow these steps:
 
-```env
-TG_CON_AUTH_URL=https://YOUR-TG-CON-DOMAIN
-TG_CON_API_ID=your_api_id
-TG_CON_API_HASH=your_api_hash
-```
+1. Visit the official Telegram API development portal: https://my.telegram.org
+2. Log in using your Telegram phone number.
+3. Complete the Telegram verification.
+4. Open API development tools.
+5. Create an application if you haven't already.
+6. Copy your:
+   - "api_id"
+   - "api_hash"
 
-Then:
+Keep these credentials private. Do not publish them or commit them to a public repository.
 
-```python
+3. Install the TG CON SDK
+
+Install the SDK directly from GitHub:
+
+pip install git+https://github.com/AgainBuilds/TG-CON.git
+
+This installs the connector required to communicate with the TG CON authentication server.
+
+4. Configure Environment Variables
+
+Your application needs three environment variables:
+
+TG_CON_AUTH_URL=https://tg-con-nen.up.railway.app
+TG_CON_API_ID=YOUR_TELEGRAM_API_ID
+TG_CON_API_HASH=YOUR_TELEGRAM_API_HASH
+
+Replace the placeholders with your actual Telegram API credentials.
+
+Never hardcode your API credentials into publicly accessible source code.
+
+Where should you host your application?
+
+We recommend Railway.
+
+Railway makes it straightforward to deploy Python applications, configure environment variables, and keep your application running.
+
+Visit: https://railway.com
+
+You can also use another hosting provider that supports Python applications and environment variables.
+
+On Railway:
+
+1. Create or open your project.
+2. Deploy your Python application.
+3. Open your service's Variables section.
+4. Add the three TG CON environment variables.
+5. Redeploy your application if necessary.
+
+5. Connect Your Telegram Account
+
+Once the SDK is installed and your environment variables are configured, import the connector:
+
+from againbuilds_telegram import TelegramAuth
+
+Use this function in your application:
+
+from againbuilds_telegram import TelegramAuth
+
+async def connect_telegram():
+    telegram_auth = TelegramAuth()
+
+    client = await telegram_auth.connect()
+
+    return telegram_auth, client
+
+When called, the connector initiates the TG CON authentication process.
+
+Follow the pairing instructions provided by the connector to authorize your Telegram account.
+
+After successful authentication, your application receives an authorized Telethon client.
+
+6. Complete Integration Example
+
+Here is a complete example:
+
 import asyncio
 from againbuilds_telegram import TelegramAuth
 
-async def run_my_program(client):
-    # Put the developer's Telegram work here.
-    print("Telegram is ready")
 
 async def main():
-    telegram = TelegramAuth()
-    client = await telegram.connect()
+    telegram_auth = TelegramAuth()
+
     try:
-        await run_my_program(client)
+        client = await telegram_auth.connect()
+
+        print("Telegram connected successfully!")
+
+        account = await client.get_me()
+
+        print("Connected account:", account.username or account.id)
+
+        # Put your Telegram application logic here.
+
     finally:
-        await telegram.disconnect()
+        await telegram_auth.disconnect()
+
 
 if __name__ == "__main__":
     asyncio.run(main())
-```
 
-The `asyncio.run()` above belongs to the developer's application entry point, not the SDK. If their program already has an event loop, call `await telegram.connect()` from it.
+If your application already has an active asynchronous event loop, do not use "asyncio.run()" again. Call the connector from your existing async function instead.
 
-## Current limitations
+7. What Happens After Connection?
 
-- One server process only: active Telethon login clients are held in memory.
-- Pairing codes expire after `PAIRING_TTL_SECONDS`.
-- A connected session is delivered once and removed from the database after consumption.
-- The website currently asks for phone number, Telegram login code, and optional 2FA password.
-- The prototype does not yet include an account-disconnected reauthentication flow, admin dashboard, CAPTCHA, per-IP throttling, or automated cleanup job.
-- Do not expose this publicly until the hardening items above are implemented and tested. Protect the server encryption key and database backups. Never commit `.env`, API hashes, or session strings.
+Once authentication succeeds, the connector returns a Telethon client.
 
-## Security
+You can use this client to implement your own Telegram functionality, subject to Telegram's rules and permissions.
 
-Use HTTPS only. Keep the encryption key outside the repository. Treat API hashes, pairing secrets, Telegram login codes, 2FA passwords, and session strings as sensitive. Revoke sessions from Telegram's active sessions settings if compromise is suspected.
+For example:
+
+await client.send_message(
+    "me",
+    "Connected successfully through TG CON!"
+)
+
+The example sends a message to the authenticated account's Saved Messages.
+
+You are responsible for implementing your application's functionality.
+
+TG CON handles authentication and connection; it does not automatically send messages, join groups, or execute your application's business logic.
+
+8. Important Notes
+
+- Each developer must configure their own Telegram API credentials.
+- Keep API credentials and session information private.
+- Do not expose authentication codes or session strings in logs.
+- Disconnect the client cleanly when your application shuts down.
+- Do not use Telegram automation to spam, harass, or violate Telegram's terms.
+
+9. Links
+
+Resource| Link
+Telegram API credentials| https://my.telegram.org
+Railway hosting| https://railway.com
+TG CON GitHub repository| https://github.com/AgainBuilds/TG-CON
+Python| https://www.python.org
+
+---
+
+TG CON
+
+Built by AgainBuilds.
+
+Telegram authentication, simplified.
