@@ -1,0 +1,10 @@
+
+from againbuilds_telegram import TelegramAuth
+
+
+async def connect_telegram():
+    telegram_auth = TelegramAuth()
+    client = await telegram_auth.connect()
+
+    return telegram_auth, client
+    
